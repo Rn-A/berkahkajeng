@@ -64,13 +64,28 @@ import {
   AppNotification,
 } from "./lib/notifications";
 import NotificationBell from "./components/NotificationBell";
+
+const getEffectiveOnlineState = (): boolean => {
+  if (
+    typeof window !== "undefined" &&
+    typeof (window as any).AndroidNativeBridge?.isDeviceOnline === "function"
+  ) {
+    try {
+      return Boolean((window as any).AndroidNativeBridge.isDeviceOnline());
+    } catch {
+      // fallback below
+    }
+  }
+  return typeof navigator !== "undefined" ? navigator.onLine : true;
+};
+
 const lazyWithRetry = (componentImport: () => Promise<any>) =>
   React.lazy(async () => {
     try {
       return await componentImport();
     } catch (error) {
       console.error("Chunk load error:", error);
-      if (typeof navigator === "undefined" || navigator.onLine) {
+      if (getEffectiveOnlineState()) {
         window.location.reload();
       }
       return { default: () => null };
@@ -229,12 +244,12 @@ export default function App() {
       loadCache<InventoryItem[]>("inventory", []).length > 0 ||
       loadCache<WoodSet[]>("history", []).length > 0 ||
       loadCache<DashboardData | null>("dashboard", null) !== null;
-    return !hasCached && (typeof navigator === "undefined" || navigator.onLine);
+    return !hasCached && getEffectiveOnlineState();
   });
 
   // Offline & Sync Queue State
   const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== "undefined" ? navigator.onLine : true,
+    getEffectiveOnlineState(),
   );
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
     loadOfflineQueue(),
@@ -624,7 +639,7 @@ export default function App() {
   const isSyncingRef = React.useRef(false);
   const syncOfflineQueue = useCallback(async () => {
     if (isSyncingRef.current || !auth.isAuthenticated) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (!getEffectiveOnlineState()) return;
 
     const currentQueue = loadOfflineQueue();
     if (currentQueue.length === 0) return;
@@ -688,32 +703,65 @@ export default function App() {
     }
   }, [auth.isAuthenticated, fetchWithAuth, fetchData, activeView, showToast]);
 
+  const lastOnlineRef = React.useRef<boolean>(getEffectiveOnlineState());
+
   useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      const q = loadOfflineQueue();
-      if (q.length > 0) {
-        showToast(`Internet terhubung! Menyinkronkan ${q.length} transaksi...`, "info");
-        syncOfflineQueue();
+    const applyNetworkTransition = (nextOnline: boolean) => {
+      const prev = lastOnlineRef.current;
+      lastOnlineRef.current = nextOnline;
+      setIsOnline(nextOnline);
+
+      if (prev === nextOnline) return;
+
+      if (nextOnline) {
+        const q = loadOfflineQueue();
+        if (q.length > 0) {
+          showToast(`Internet terhubung! Menyinkronkan ${q.length} transaksi...`, "info");
+          syncOfflineQueue();
+        } else {
+          showToast("Koneksi internet kembali aktif.", "success");
+          fetchData(activeView);
+        }
       } else {
-        showToast("Koneksi internet kembali aktif.", "success");
-        fetchData(activeView);
+        showToast(
+          "Mode Offline: Anda tetap bisa mencatat transaksi, data akan disinkronkan saat online.",
+          "info",
+        );
       }
     };
 
-    const handleOffline = () => {
-      setIsOnline(false);
-      showToast(
-        "Mode Offline: Anda tetap bisa mencatat transaksi, data akan disinkronkan saat online.",
-        "info",
-      );
+    const handleOnline = () => applyNetworkTransition(true);
+    const handleOffline = () => applyNetworkTransition(false);
+    const handleNativeNetwork = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && typeof detail.online === "boolean") {
+        applyNetworkTransition(detail.online);
+      } else {
+        applyNetworkTransition(getEffectiveOnlineState());
+      }
     };
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("native-network-status", handleNativeNetwork);
+
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    if (typeof (window as any).AndroidNativeBridge?.isDeviceOnline === "function") {
+      const current = getEffectiveOnlineState();
+      setIsOnline(current);
+      if (!current && lastOnlineRef.current) {
+        applyNetworkTransition(false);
+      }
+      pollTimer = setInterval(() => {
+        applyNetworkTransition(getEffectiveOnlineState());
+      }, 1500);
+    }
+
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("native-network-status", handleNativeNetwork);
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [syncOfflineQueue, fetchData, activeView, showToast]);
 
@@ -744,7 +792,7 @@ export default function App() {
       import("./components/PayrollView").catch(() => {});
       import("./components/ReportsView").catch(() => {});
 
-      if (typeof navigator === "undefined" || navigator.onLine) {
+      if (getEffectiveOnlineState()) {
         Promise.allSettled([
           fetchWithAuth("/api/suppliers"),
           fetchWithAuth("/api/customers"),
@@ -830,7 +878,7 @@ export default function App() {
       );
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       setIsSaving(false);
       return;
@@ -894,7 +942,7 @@ export default function App() {
       );
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveSaleOffline();
       return;
     }
@@ -967,7 +1015,7 @@ export default function App() {
       showToast("Supplier disimpan offline & masuk antrean sinkronisasi.", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1019,7 +1067,7 @@ export default function App() {
       showToast("Pelanggan disimpan offline & masuk antrean sinkronisasi.", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1076,7 +1124,7 @@ export default function App() {
       showToast("Pengeluaran disimpan offline & masuk antrean sinkronisasi.", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1129,7 +1177,7 @@ export default function App() {
       showToast(`Jenis kayu "${name}" disimpan offline.`, "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1230,7 +1278,7 @@ export default function App() {
       showToast("Pembayaran cicilan disimpan offline!", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1279,7 +1327,7 @@ export default function App() {
       showToast("Data karyawan disimpan offline.", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
@@ -1350,7 +1398,7 @@ export default function App() {
       showToast("Presensi disimpan offline & masuk antrean sinkronisasi!", "info");
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!getEffectiveOnlineState()) {
       saveOffline();
       return;
     }
