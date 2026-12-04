@@ -4,6 +4,7 @@ import { CreditCard, Plus, Search, Calendar, DollarSign, X, Save, FileText, Down
 import { Expense } from '../types';
 import { cn, generateUUID, formatPeriodDisplay } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import { downloadBlobCrossPlatform } from '../lib/printAndExport';
 
 interface ExpensesViewProps {
   expenses: Expense[];
@@ -172,14 +173,7 @@ export default function ExpensesView({ expenses, onSave, onDelete }: ExpensesVie
     const csvContent = allRows.map(row => row.join(",")).join("\n");
     const BOM = '\uFEFF';
     const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", `pengeluaran_${new Date().toISOString().split('T')[0]}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadBlobCrossPlatform(blob, `pengeluaran_${new Date().toISOString().split('T')[0]}.csv`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

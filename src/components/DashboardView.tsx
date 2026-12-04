@@ -8,6 +8,7 @@ import { TrendingUp, Package, ShoppingCart, Wallet, ArrowUpRight, CreditCard, Ac
 import { DashboardData, Sale, WoodSet, InventoryItem, Expense } from '../types';
 import { roundPrice, formatPeriodDisplay } from '../lib/utils';
 import { apiUrl } from '../lib/api';
+import { downloadBlobCrossPlatform } from '../lib/printAndExport';
 
 interface DashboardViewProps {
   data: DashboardData | null;
@@ -543,11 +544,7 @@ export default function DashboardView({ data, salesHistory, purchasesHistory, in
                 });
                 const data = await res.json();
                 const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `backup_berkah_kajeng_${new Date().toISOString().split('T')[0]}.json`;
-                a.click();
+                await downloadBlobCrossPlatform(blob, `backup_berkah_kajeng_${new Date().toISOString().split('T')[0]}.json`);
               } catch (e) {
                 alert('Gagal mengekspor data.');
               }

@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { ShieldAlert, Search, Clock, User, Activity, Info, Download, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { AuditLog } from '../types';
 import { cn, formatPeriodDisplay } from '../lib/utils';
+import { downloadBlobCrossPlatform } from '../lib/printAndExport';
 
 interface AuditLogsViewProps {
   logs: AuditLog[];
@@ -133,14 +134,7 @@ export default function AuditLogsView({ logs }: AuditLogsViewProps) {
     const csvContent = allRows.map(e => e.join(",")).join("\n");
     const BOM = '\uFEFF';
     const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", `audit_logs_${new Date().toISOString().split('T')[0]}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadBlobCrossPlatform(blob, `audit_logs_${new Date().toISOString().split('T')[0]}.csv`);
   };
 
   const getActionColor = (action: string) => {

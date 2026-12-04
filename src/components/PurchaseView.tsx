@@ -32,6 +32,7 @@ import {
 } from '../types';
 import { cn, roundPrice, generateUUID } from '../lib/utils';
 import XLSX from 'xlsx-js-style';
+import { printElementCrossPlatform, exportWorkbookCrossPlatform } from '../lib/printAndExport';
 
 interface PurchaseViewProps {
   activeSet: WoodSet | null;
@@ -706,7 +707,7 @@ export default function PurchaseView({
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     })();
 
-    XLSX.writeFile(wb, `Riwayat_Pembelian_BerkahKajeng_${dateFileStr}.xlsx`);
+    exportWorkbookCrossPlatform(XLSX, wb, `Riwayat_Pembelian_BerkahKajeng_${dateFileStr}.xlsx`);
   };
 
   const updateCategory = (id: string, updates: Partial<WoodCategory>) => {
@@ -1630,7 +1631,16 @@ export default function PurchaseView({
                 <FileText size={14} />
                 Preview Nota
               </h3>
-              <button onClick={() => window.print()} className="text-zinc-400 hover:text-white transition-colors flex items-center gap-2 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() =>
+                  printElementCrossPlatform('#printable-nota', {
+                    title: 'Nota Pembelian Berkah Kajeng',
+                    fileName: `Nota_Pembelian_${activeSet?.supplierName || 'Set'}_${activeSet?.date || 'F4'}`,
+                  })
+                }
+                className="text-zinc-300 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-2 text-xs font-bold"
+              >
                 <Printer size={18} />
                 CETAK NOTA (F4)
               </button>

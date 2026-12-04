@@ -109,6 +109,16 @@ export async function registerNotificationServiceWorker(): Promise<ServiceWorker
 export function getDeviceNotificationPermission():
   | NotificationPermission
   | "unsupported" {
+  if (typeof window !== "undefined" && (window as any).AndroidNativeBridge) {
+    try {
+      const state = (window as any).AndroidNativeBridge.getNotificationPermission();
+      if (state === "granted" || state === "denied" || state === "default") {
+        return state;
+      }
+    } catch {
+      // fallback below
+    }
+  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -118,6 +128,18 @@ export function getDeviceNotificationPermission():
 export async function requestDeviceNotificationPermission(): Promise<
   NotificationPermission | "unsupported"
 > {
+  if (typeof window !== "undefined" && (window as any).AndroidNativeBridge) {
+    try {
+      (window as any).AndroidNativeBridge.requestNotificationPermission();
+      await new Promise((r) => setTimeout(r, 900));
+      const state = (window as any).AndroidNativeBridge.getNotificationPermission();
+      if (state === "granted" || state === "denied" || state === "default") {
+        return state;
+      }
+    } catch {
+      // fallback below
+    }
+  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -139,6 +161,18 @@ export async function sendSystemNotification(
   tag?: string,
   targetView: string = "dashboard",
 ): Promise<boolean> {
+  if (typeof window !== "undefined" && (window as any).AndroidNativeBridge) {
+    try {
+      const ok = (window as any).AndroidNativeBridge.showNotification(
+        title,
+        body,
+        tag || `bk-${Date.now()}`,
+      );
+      if (ok) return true;
+    } catch {
+      // fallback below
+    }
+  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return false;
   }

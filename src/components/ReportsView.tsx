@@ -15,6 +15,7 @@ import {
 import { InventoryItem, Sale, WoodSet, Expense } from '../types';
 import { cn, roundPrice, formatPeriodDisplay } from '../lib/utils';
 import XLSX from 'xlsx-js-style';
+import { printElementCrossPlatform, exportWorkbookCrossPlatform } from '../lib/printAndExport';
 
 interface ReportsViewProps {
   inventory: InventoryItem[];
@@ -677,7 +678,7 @@ export default function ReportsView({
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     })();
 
-    XLSX.writeFile(wb, `Laporan_BerkahKajeng_${periodLabel.replace(/\s/g, '_')}_${dateStr}.xlsx`);
+    exportWorkbookCrossPlatform(XLSX, wb, `Laporan_BerkahKajeng_${periodLabel.replace(/\s/g, '_')}_${dateStr}.xlsx`);
   };
 
   const periodOptions: { id: Period; label: string }[] = [
@@ -689,7 +690,7 @@ export default function ReportsView({
   ];
 
   return (
-    <div className="p-4 md:p-6 space-y-6 md:space-y-8 max-w-7xl mx-auto">
+    <div id="printable-report" className="p-4 md:p-6 space-y-6 md:space-y-8 max-w-7xl mx-auto">
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 print:hidden">
         <div>
           <div className="flex flex-wrap items-center gap-3">
@@ -789,7 +790,17 @@ export default function ReportsView({
             <button onClick={exportToExcel} className="p-2.5 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 transition-colors" title="Export Excel">
               <Download size={20} />
             </button>
-            <button onClick={() => window.print()} className="p-2.5 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 rounded-xl shadow-lg shadow-zinc-200 dark:shadow-none transition-all" title="Cetak Laporan">
+            <button
+              type="button"
+              onClick={() =>
+                printElementCrossPlatform('#printable-report', {
+                  title: 'Laporan Keuangan Berkah Kajeng',
+                  fileName: `Laporan_Keuangan_BerkahKajeng_${selectedDate}`,
+                })
+              }
+              className="p-2.5 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 rounded-xl shadow-lg shadow-zinc-200 dark:shadow-none transition-all"
+              title="Cetak Laporan"
+            >
               <Printer size={20} />
             </button>
           </div>

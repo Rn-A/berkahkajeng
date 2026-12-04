@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Employee, Attendance, Payroll, User } from "../types";
 import ConfirmationModal from "./ConfirmationModal";
+import { printElementCrossPlatform } from "../lib/printAndExport";
 
 interface PayrollViewProps {
   employees: Employee[];
@@ -341,11 +342,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         <div className="flex flex-wrap bg-stone-100 p-1.5 rounded-xl gap-1">
           <button
             onClick={() => setActiveTab("attendance")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-              activeTab === "attendance"
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${activeTab === "attendance"
                 ? "bg-emerald-800 text-white shadow-sm"
                 : "text-stone-600 hover:text-stone-900"
-            }`}
+              }`}
           >
             <Calendar className="w-4 h-4" />
             Presensi Harian
@@ -354,11 +354,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           {isOwner && (
             <button
               onClick={() => setActiveTab("payroll")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                activeTab === "payroll"
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${activeTab === "payroll"
                   ? "bg-emerald-800 text-white shadow-sm"
                   : "text-stone-600 hover:text-stone-900"
-              }`}
+                }`}
             >
               <Wallet className="w-4 h-4" />
               Penggajian & Slip
@@ -372,11 +371,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
           <button
             onClick={() => setActiveTab("employees")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-              activeTab === "employees"
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${activeTab === "employees"
                 ? "bg-emerald-800 text-white shadow-sm"
                 : "text-stone-600 hover:text-stone-900"
-            }`}
+              }`}
           >
             <Users className="w-4 h-4" />
             Data Karyawan ({activeEmployees.length})
@@ -492,9 +490,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       return (
                         <tr
                           key={emp.id}
-                          className={`hover:bg-stone-50/60 transition-colors ${
-                            isPaid ? "bg-emerald-50/30" : ""
-                          }`}
+                          className={`hover:bg-stone-50/60 transition-colors ${isPaid ? "bg-emerald-50/30" : ""
+                            }`}
                         >
                           <td className="px-5 py-4">
                             <div className="font-bold text-stone-900 flex items-center gap-2">
@@ -532,11 +529,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                                   type="button"
                                   disabled={isPaid}
                                   onClick={() => updateDraft(emp.id, "status", st.id)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                                    entry.status === st.id
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${entry.status === st.id
                                       ? `${st.activeClass} shadow-sm`
                                       : "text-stone-600 hover:text-stone-900"
-                                  } disabled:opacity-60`}
+                                    } disabled:opacity-60`}
                                 >
                                   {st.label}
                                 </button>
@@ -852,11 +848,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 <div className="flex items-start justify-between">
                   <div>
                     <span
-                      className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase mb-2 ${
-                        emp.status === "aktif"
+                      className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase mb-2 ${emp.status === "aktif"
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-stone-100 text-stone-500"
-                      }`}
+                        }`}
                     >
                       {emp.status}
                     </span>
@@ -1001,7 +996,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       {/* MODAL SLIP GAJI */}
       {selectedSlip && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+          <div id="printable-slip" className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 text-stone-900">
             <div className="text-center border-b border-dashed border-stone-200 pb-4">
               <h4 className="text-lg font-black text-emerald-950 uppercase tracking-wider">
                 UD. BERKAH KAJENG
@@ -1062,9 +1057,15 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div data-no-print="true" className="flex justify-end gap-2 print:hidden">
               <button
-                onClick={() => window.print()}
+                type="button"
+                onClick={() =>
+                  printElementCrossPlatform("#printable-slip", {
+                    title: "Slip Gaji Berkah Kajeng",
+                    fileName: `Slip_Gaji_${selectedSlip.employee_name}_${selectedSlip.payment_date}`,
+                  })
+                }
                 className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-sm font-bold flex items-center gap-2"
               >
                 <Printer className="w-4 h-4" />

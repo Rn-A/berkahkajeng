@@ -24,6 +24,7 @@ import { InventoryItem, Sale, SaleItem, Customer } from '../types';
 import { cn, roundPrice, generateUUID, formatPeriodDisplay } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import XLSX from 'xlsx-js-style';
+import { printElementCrossPlatform, exportWorkbookCrossPlatform } from '../lib/printAndExport';
 
 interface SalesViewProps {
   inventory: InventoryItem[];
@@ -713,7 +714,7 @@ export default function SalesView({ inventory, onSave, onDelete, salesHistory, c
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     })();
 
-    XLSX.writeFile(wb, `Riwayat_Penjualan_BerkahKajeng_${periodLabel.replace(/\s/g, '_')}_${dateFileStr}.xlsx`);
+    exportWorkbookCrossPlatform(XLSX, wb, `Riwayat_Penjualan_BerkahKajeng_${periodLabel.replace(/\s/g, '_')}_${dateFileStr}.xlsx`);
   };
 
   const addItem = () => {
@@ -816,7 +817,10 @@ export default function SalesView({ inventory, onSave, onDelete, salesHistory, c
   };
 
   const handlePrint = () => {
-    window.print();
+    printElementCrossPlatform('#printable-nota', {
+      title: 'Nota Penjualan Berkah Kajeng',
+      fileName: `Nota_Penjualan_${selectedSale?.customer_name || 'Pelanggan'}_${selectedSale?.date || 'F4'}`,
+    });
   };
 
   return (
