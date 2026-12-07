@@ -180,35 +180,40 @@ export async function sendSystemNotification(
     return false;
   }
 
+  const notifTag = tag || `bk-${Date.now()}`;
+
   try {
     if ("serviceWorker" in navigator) {
       const reg =
         (await navigator.serviceWorker.getRegistration()) ||
         (await registerNotificationServiceWorker());
-      if (reg) {
-        if (reg.active) {
-          reg.active.postMessage({
-            type: "SHOW_NOTIFICATION",
-            payload: { title, body, tag, targetView },
+      if (reg && typeof reg.showNotification === "function") {
+        try {
+          await reg.showNotification(title, {
+            body,
+            icon: "/icon-192.png",
+            badge: "/icon-192.png",
+            tag: notifTag,
+            data: { targetView, url: "/" },
           });
           return true;
+        } catch {
+          if (reg.active) {
+            reg.active.postMessage({
+              type: "SHOW_NOTIFICATION",
+              payload: { title, body, tag: notifTag, targetView },
+            });
+            return true;
+          }
         }
-        await reg.showNotification(title, {
-          body,
-          icon: "/logo.png",
-          badge: "/logo.png",
-          tag: tag || `bk-${Date.now()}`,
-          data: { targetView },
-        });
-        return true;
       }
     }
 
-    // Fallback to standard browser Notification constructor
+    // Fallback to standard browser Notification constructor (supported in iOS 16.4+ Home Screen PWA & Desktop)
     new Notification(title, {
       body,
-      icon: "/logo.png",
-      tag: tag || `bk-${Date.now()}`,
+      icon: "/icon-192.png",
+      tag: notifTag,
     });
     return true;
   } catch (err) {

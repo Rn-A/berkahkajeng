@@ -3,7 +3,7 @@
 // 1. 100% Offline Cold-Start for PWA on iOS & Android (Network-First with Cache Fallback)
 // 2. Native OS / Status Bar Notifications (Android APK & PWA iOS 16.4+)
 const CACHE_NAME = "berkah-kajeng-app-shell-v2";
-const PRECACHE_URLS = ["/", "/index.html", "/manifest.json", "/logo.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-192.png", "/icon-maskable-512.png", "/apple-touch-icon.png"];
+const PRECACHE_URLS = ["/", "/index.html", "/manifest.json", "/logo.png", "/logo1.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-192.png", "/icon-maskable-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -94,11 +94,9 @@ self.addEventListener("message", (event) => {
 
   const options = {
     body: body || "",
-    icon: "/logo.png",
-    badge: "/logo.png",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
     tag: tag || `bk-notif-${Date.now()}`,
-    renotify: false,
-    vibrate: [150, 80, 150],
     data: {
       targetView: targetView || "dashboard",
       url: "/",

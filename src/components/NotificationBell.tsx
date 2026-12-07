@@ -61,6 +61,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       }
     };
     if (isOpen) {
+      setPermission(getDeviceNotificationPermission());
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => document.removeEventListener("mousedown", handleClickOutside);

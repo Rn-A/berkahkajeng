@@ -1161,7 +1161,7 @@ export default function PurchaseView({
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteCategory(cat.id); }}
-                  className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all opacity-0 group-hover:opacity-100 ${selectedCategoryId === cat.id ? 'text-white/60 dark:text-zinc-400 hover:text-white dark:hover:text-zinc-900 hover:bg-white/10 dark:hover:bg-black/5' : 'text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20'
+                  className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${selectedCategoryId === cat.id ? 'text-white/60 dark:text-zinc-400 hover:text-white dark:hover:text-zinc-900 hover:bg-white/10 dark:hover:bg-black/5' : 'text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20'
                     }`}
                 >
                   <Trash2 size={16} />

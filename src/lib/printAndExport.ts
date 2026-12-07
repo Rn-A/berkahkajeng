@@ -2,6 +2,7 @@ import { toCanvas } from "html-to-image";
 
 export interface AndroidNativeBridgeType {
   isAvailable?: () => boolean;
+  isDeviceOnline?: () => boolean;
   printHtml: (htmlContent: string, jobName: string) => void;
   saveBase64File: (base64Data: string, fileName: string, mimeType: string) => boolean;
   getNotificationPermission: () => string;
@@ -17,6 +18,26 @@ declare global {
 
 export function hasAndroidNativeBridge(): boolean {
   return typeof window !== "undefined" && !!window.AndroidNativeBridge;
+}
+
+export function isIosDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    Boolean((window.navigator as any).standalone) ||
+    window.matchMedia?.("(display-mode: standalone)")?.matches === true
+  );
+}
+
+export function isIosStandalonePwa(): boolean {
+  return isIosDevice() && isStandalonePwa();
 }
 
 function collectAllCssText(): string {
@@ -60,7 +81,9 @@ async function inlineImagesInClone(origRoot: HTMLElement, cloneRoot: HTMLElement
           const ctx = c.getContext("2d");
           if (ctx) {
             ctx.drawImage(img, 0, 0);
-            target.src = c.toDataURL("image/png");
+            const dataUrl = c.toDataURL("image/png");
+            target.src = dataUrl;
+            target.removeAttribute("srcset");
           }
         }
       } catch {
@@ -130,9 +153,12 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
 
 /**
  * Packs a high-DPI HTMLCanvasElement into a multi-page F4 (210 x 330 mm) PDF 1.4 Blob
- * with zero external dependencies and 100% offline support.
+ * along with per-page JPEG preview data URLs, with zero external dependencies and 100% offline support.
  */
-function canvasToMultiPageF4PdfBlob(fullCanvas: HTMLCanvasElement): Blob {
+function canvasToMultiPageF4PdfAndPreviews(fullCanvas: HTMLCanvasElement): {
+  pdfBlob: Blob;
+  pageDataUrls: string[];
+} {
   // F4 size in PDF points (1 pt = 1/72 inch): 210mm = 595.28pt, 330mm = 935.43pt
   const PAGE_W = 595.28;
   const PAGE_H = 935.43;
@@ -153,6 +179,8 @@ function canvasToMultiPageF4PdfBlob(fullCanvas: HTMLCanvasElement): Blob {
   }
 
   const slices: PageSlice[] = [];
+  const pageDataUrls: string[] = [];
+
   for (let p = 0; p < totalPages; p++) {
     const sy = p * sliceHeightPx;
     const sh = Math.min(sliceHeightPx, fullCanvas.height - sy);
@@ -165,6 +193,7 @@ function canvasToMultiPageF4PdfBlob(fullCanvas: HTMLCanvasElement): Blob {
     sctx.drawImage(fullCanvas, 0, sy, fullCanvas.width, sh, 0, 0, fullCanvas.width, sh);
 
     const jpegDataUrl = sliceCanvas.toDataURL("image/jpeg", 0.92);
+    pageDataUrls.push(jpegDataUrl);
     const jpegBytes = dataUrlToBytes(jpegDataUrl);
     slices.push({
       jpegBytes,
@@ -192,11 +221,6 @@ function canvasToMultiPageF4PdfBlob(fullCanvas: HTMLCanvasElement): Blob {
 
   pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
 
-  // Obj 1: Catalog, Obj 2: Pages
-  // For each page i (0..totalPages-1):
-  //   pageObj = 3 + i * 3
-  //   imgObj  = 4 + i * 3
-  //   cntObj  = 5 + i * 3
   const kidsRefs = slices.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
 
   offsets[1] = byteLength;
@@ -239,42 +263,385 @@ function canvasToMultiPageF4PdfBlob(fullCanvas: HTMLCanvasElement): Blob {
   }
   pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
 
-  return new Blob(chunks, { type: "application/pdf" });
+  return {
+    pdfBlob: new Blob(chunks, { type: "application/pdf" }),
+    pageDataUrls,
+  };
 }
 
-async function generatePdfFromElement(origEl: HTMLElement): Promise<Blob> {
-  // Mount an offscreen fixed-width light-mode clone so mobile screens never clip horizontal tables
+async function generatePdfAndPreviewsFromElement(origEl: HTMLElement): Promise<{
+  pdfBlob: Blob;
+  pageDataUrls: string[];
+}> {
+  // Temporarily force light theme during F4 paper capture so reports never render dark backgrounds
+  const rootEl = document.documentElement;
+  const wasDark = rootEl.classList.contains("dark");
+  if (wasDark) {
+    rootEl.classList.remove("dark");
+  }
+
+  // Mount inside viewport coordinates behind everything (not left:-10000px, which WebKit can cull)
   const host = document.createElement("div");
   host.style.position = "fixed";
-  host.style.left = "-10000px";
+  host.style.left = "0";
   host.style.top = "0";
   host.style.width = "820px";
   host.style.background = "#ffffff";
   host.style.color = "#18181b";
-  host.style.zIndex = "-1";
+  host.style.zIndex = "-50";
+  host.style.opacity = "1";
+  host.style.pointerEvents = "none";
+  host.style.overflow = "visible";
 
   const clone = origEl.cloneNode(true) as HTMLElement;
   clone.querySelectorAll(".print\\:hidden, [data-no-print='true']").forEach((n) => n.remove());
   await inlineImagesInClone(origEl, clone);
   clone.style.width = "820px";
   clone.style.minWidth = "820px";
+  clone.style.maxWidth = "820px";
   clone.style.background = "#ffffff";
   clone.style.color = "#18181b";
+  clone.style.boxShadow = "none";
 
   host.appendChild(clone);
   document.body.appendChild(host);
 
   try {
+    // WebKit SVG <foreignObject> warm-up pass ensures inline images decode cleanly on first render
+    if (isIosDevice()) {
+      try {
+        await toCanvas(clone, {
+          skipFonts: true,
+          pixelRatio: 0.5,
+          backgroundColor: "#ffffff",
+          width: 820,
+        });
+      } catch {
+        // Warm-up pass error can be safely ignored
+      }
+    }
+
     const canvas = await toCanvas(clone, {
       skipFonts: true,
       pixelRatio: 2,
       backgroundColor: "#ffffff",
       width: 820,
     });
-    return canvasToMultiPageF4PdfBlob(canvas);
+    return canvasToMultiPageF4PdfAndPreviews(canvas);
   } finally {
-    document.body.removeChild(host);
+    if (host.parentNode) {
+      host.parentNode.removeChild(host);
+    }
+    if (wasDark) {
+      rootEl.classList.add("dark");
+    }
   }
+}
+
+async function generatePdfFromElement(origEl: HTMLElement): Promise<Blob> {
+  const { pdfBlob } = await generatePdfAndPreviewsFromElement(origEl);
+  return pdfBlob;
+}
+
+/**
+ * Renders a native-styled in-app F4 print & PDF preview modal specifically for iOS Standalone PWA
+ * (where Apple's Home Screen Web.app container ignores window.print() and iframe.print()).
+ */
+async function handleIosStandalonePrint(
+  el: HTMLElement,
+  title: string,
+  safeBaseName: string
+): Promise<void> {
+  const existing = document.getElementById("bk-ios-print-modal");
+  if (existing) existing.remove();
+
+  const overlay = document.createElement("div");
+  overlay.id = "bk-ios-print-modal";
+  overlay.setAttribute("data-no-print", "true");
+  overlay.style.cssText = [
+    "position:fixed",
+    "inset:0",
+    "z-index:99999",
+    "background:rgba(9,9,11,0.92)",
+    "backdrop-filter:blur(8px)",
+    "-webkit-backdrop-filter:blur(8px)",
+    "display:flex",
+    "flex-direction:column",
+    "color:#fafafa",
+    "font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,sans-serif",
+  ].join(";");
+
+  // Top Header
+  const header = document.createElement("div");
+  header.style.cssText = [
+    "padding:max(14px, env(safe-area-inset-top)) 16px 14px 16px",
+    "background:#18181b",
+    "border-bottom:1px solid rgba(255,255,255,0.1)",
+    "display:flex",
+    "align-items:center",
+    "justify-content:space-between",
+    "gap:12px",
+  ].join(";");
+
+  const titleWrap = document.createElement("div");
+  titleWrap.style.cssText = "min-width:0;flex:1;";
+  const titleEl = document.createElement("div");
+  titleEl.textContent = title;
+  titleEl.style.cssText =
+    "font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ffffff;";
+  const subEl = document.createElement("div");
+  subEl.textContent = "Menyiapkan dokumen F4 (210 × 330 mm)...";
+  subEl.style.cssText = "font-size:11px;color:#a1a1aa;margin-top:2px;";
+  titleWrap.appendChild(titleEl);
+  titleWrap.appendChild(subEl);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.textContent = "Tutup";
+  closeBtn.style.cssText = [
+    "background:rgba(255,255,255,0.12)",
+    "color:#ffffff",
+    "border:none",
+    "border-radius:10px",
+    "padding:8px 14px",
+    "font-size:12px",
+    "font-weight:700",
+    "cursor:pointer",
+    "flex-shrink:0",
+  ].join(";");
+
+  let pdfObjectUrl: string | null = null;
+  const closeModal = () => {
+    if (pdfObjectUrl) {
+      URL.revokeObjectURL(pdfObjectUrl);
+      pdfObjectUrl = null;
+    }
+    overlay.remove();
+  };
+  closeBtn.onclick = closeModal;
+
+  header.appendChild(titleWrap);
+  header.appendChild(closeBtn);
+  overlay.appendChild(header);
+
+  // Body Preview Container
+  const body = document.createElement("div");
+  body.style.cssText = [
+    "flex:1",
+    "overflow-y:auto",
+    "-webkit-overflow-scrolling:touch",
+    "padding:16px",
+    "display:flex",
+    "flex-direction:column",
+    "align-items:center",
+    "gap:14px",
+  ].join(";");
+
+  const loadingBox = document.createElement("div");
+  loadingBox.style.cssText =
+    "margin:auto;text-align:center;color:#d4d4d8;font-size:13px;font-weight:600;padding:32px 16px;";
+  loadingBox.textContent = "Merender pratinjau Nota / Dokumen F4...";
+  body.appendChild(loadingBox);
+  overlay.appendChild(body);
+
+  // Bottom Action Bar
+  const footer = document.createElement("div");
+  footer.style.cssText = [
+    "padding:12px 16px max(16px, env(safe-area-inset-bottom)) 16px",
+    "background:#18181b",
+    "border-top:1px solid rgba(255,255,255,0.1)",
+    "display:none",
+    "flex-direction:column",
+    "gap:8px",
+  ].join(";");
+
+  const hintEl = document.createElement("div");
+  hintEl.textContent =
+    "Ketuk tombol di bawah, lalu pilih 'Cetak / Print' atau 'Simpan ke File' pada menu iPhone.";
+  hintEl.style.cssText = "font-size:11px;color:#a1a1aa;text-align:center;line-height:1.35;";
+
+  const sharePrintBtn = document.createElement("button");
+  sharePrintBtn.type = "button";
+  sharePrintBtn.textContent = "🖨️ Buka Pilihan Cetak / Simpan PDF";
+  sharePrintBtn.style.cssText = [
+    "width:100%",
+    "padding:14px 18px",
+    "border-radius:14px",
+    "border:none",
+    "background:#059669",
+    "color:#ffffff",
+    "font-size:14px",
+    "font-weight:800",
+    "cursor:pointer",
+    "box-shadow:0 8px 20px rgba(5,150,105,0.35)",
+  ].join(";");
+
+  footer.appendChild(hintEl);
+  footer.appendChild(sharePrintBtn);
+  overlay.appendChild(footer);
+  document.body.appendChild(overlay);
+
+  // Allow loading header to paint before canvas rasterization
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  try {
+    const { pdfBlob, pageDataUrls } = await generatePdfAndPreviewsFromElement(el);
+    const pdfFileName = `${safeBaseName}.pdf`;
+    const pdfFile = new File([pdfBlob], pdfFileName, { type: "application/pdf" });
+    pdfObjectUrl = URL.createObjectURL(pdfBlob);
+
+    subEl.textContent = `Ukuran F4 (210 × 330 mm) • ${pageDataUrls.length} Halaman`;
+    body.innerHTML = "";
+
+    pageDataUrls.forEach((dataUrl, idx) => {
+      const pageCard = document.createElement("div");
+      pageCard.style.cssText = [
+        "width:100%",
+        "max-width:560px",
+        "background:#ffffff",
+        "border-radius:8px",
+        "overflow:hidden",
+        "box-shadow:0 12px 32px rgba(0,0,0,0.45)",
+      ].join(";");
+
+      const img = document.createElement("img");
+      img.src = dataUrl;
+      img.alt = `Halaman ${idx + 1}`;
+      img.style.cssText = "width:100%;height:auto;display:block;";
+      pageCard.appendChild(img);
+      body.appendChild(pageCard);
+    });
+
+    const triggerIosShareSheet = () => {
+      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdfFile] })) {
+        navigator
+          .share({
+            files: [pdfFile],
+            title,
+          })
+          .catch(() => {
+            // User closed or cancelled share sheet — keep preview open
+          });
+      } else if (pdfObjectUrl) {
+        window.open(pdfObjectUrl, "_blank");
+      }
+    };
+
+    // Synchronous user-gesture handler on button tap (100% guaranteed by WebKit)
+    sharePrintBtn.onclick = triggerIosShareSheet;
+    footer.style.display = "flex";
+
+    // Also attempt immediate native sheet popup if initial tap's user activation is still valid
+    if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdfFile] })) {
+      try {
+        await navigator.share({
+          files: [pdfFile],
+          title,
+        });
+      } catch {
+        // If gesture expired or user dismissed sheet, the preview modal & button remain ready
+      }
+    }
+  } catch (err) {
+    console.error("Failed generating F4 PDF preview on iOS PWA:", err);
+    loadingBox.textContent = "Gagal menyiapkan dokumen cetak. Silakan coba lagi.";
+  }
+}
+
+/**
+ * Fallback 1-tap synchronous save sheet when an async export (such as Backup Data Utama fetch)
+ * took longer than WebKit's transient user-activation timeout in iOS Standalone PWA.
+ */
+function openIosFileSaveModal(file: File, fileName: string): void {
+  const existing = document.getElementById("bk-ios-save-modal");
+  if (existing) existing.remove();
+
+  const overlay = document.createElement("div");
+  overlay.id = "bk-ios-save-modal";
+  overlay.style.cssText = [
+    "position:fixed",
+    "inset:0",
+    "z-index:99999",
+    "background:rgba(9,9,11,0.75)",
+    "backdrop-filter:blur(4px)",
+    "-webkit-backdrop-filter:blur(4px)",
+    "display:flex",
+    "align-items:center",
+    "justify-content:center",
+    "padding:20px",
+    "font-family:ui-sans-serif,system-ui,-apple-system,sans-serif",
+  ].join(";");
+
+  const card = document.createElement("div");
+  card.style.cssText = [
+    "width:100%",
+    "max-width:360px",
+    "background:#18181b",
+    "color:#ffffff",
+    "border-radius:20px",
+    "padding:22px",
+    "border:1px solid rgba(255,255,255,0.12)",
+    "box-shadow:0 20px 40px rgba(0,0,0,0.5)",
+    "text-align:center",
+  ].join(";");
+
+  const heading = document.createElement("div");
+  heading.textContent = "Berkas Siap Disimpan";
+  heading.style.cssText = "font-size:16px;font-weight:800;margin-bottom:6px;";
+
+  const desc = document.createElement("div");
+  desc.textContent = fileName;
+  desc.style.cssText =
+    "font-size:12px;color:#a1a1aa;word-break:break-all;margin-bottom:18px;";
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.textContent = "Simpan / Bagikan Berkas";
+  saveBtn.style.cssText = [
+    "width:100%",
+    "padding:12px 16px",
+    "border-radius:12px",
+    "border:none",
+    "background:#059669",
+    "color:#ffffff",
+    "font-size:13px",
+    "font-weight:800",
+    "cursor:pointer",
+    "margin-bottom:8px",
+  ].join(";");
+
+  saveBtn.onclick = () => {
+    if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      navigator
+        .share({ files: [file], title: fileName })
+        .finally(() => overlay.remove());
+    } else {
+      overlay.remove();
+    }
+  };
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.textContent = "Batal";
+  cancelBtn.style.cssText = [
+    "width:100%",
+    "padding:10px 16px",
+    "border-radius:12px",
+    "border:none",
+    "background:rgba(255,255,255,0.08)",
+    "color:#d4d4d8",
+    "font-size:12px",
+    "font-weight:700",
+    "cursor:pointer",
+  ].join(";");
+  cancelBtn.onclick = () => overlay.remove();
+
+  card.appendChild(heading);
+  card.appendChild(desc);
+  card.appendChild(saveBtn);
+  card.appendChild(cancelBtn);
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
 }
 
 export async function printElementCrossPlatform(
@@ -287,7 +654,9 @@ export async function printElementCrossPlatform(
       : elementOrSelector;
 
   if (!el) {
-    window.print();
+    if (!isIosStandalonePwa()) {
+      window.print();
+    }
     return;
   }
 
@@ -305,17 +674,21 @@ export async function printElementCrossPlatform(
     return;
   }
 
-  // 2. Android Chrome / Mobile Standalone PWA (where WebAPK ignores window.print())
+  // 2. iOS Home Screen Standalone PWA (where Web.app ignores window.print() & iframe.print())
+  if (isIosStandalonePwa()) {
+    await handleIosStandalonePrint(el, options.title, safeBaseName);
+    return;
+  }
+
+  // 3. Android Chrome / Mobile Standalone PWA (where WebAPK ignores window.print())
   const isAndroidBrowser = /Android/i.test(navigator.userAgent);
   if (isAndroidBrowser) {
     const pdfBlob = await generatePdfFromElement(el);
     const pdfFileName = `${safeBaseName}.pdf`;
     const pdfFile = new File([pdfBlob], pdfFileName, { type: "application/pdf" });
 
-    // Trigger direct F4 PDF download so the user always gets the file immediately
     await downloadBlobCrossPlatform(pdfBlob, pdfFileName);
 
-    // Also invoke native Android Share / Print sheet if supported
     if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdfFile] })) {
       try {
         await navigator.share({
@@ -329,7 +702,7 @@ export async function printElementCrossPlatform(
     return;
   }
 
-  // 3. Desktop & iOS Safari (tab or Add-to-Home-Screen PWA): isolated clean F4 iframe print
+  // 4. Desktop Browsers & iOS Safari Browser Tab: isolated clean F4 iframe print
   const clone = el.cloneNode(true) as HTMLElement;
   clone.querySelectorAll(".print\\:hidden, [data-no-print='true']").forEach((n) => n.remove());
   await inlineImagesInClone(el, clone);
@@ -389,6 +762,26 @@ export async function downloadBlobCrossPlatform(blob: Blob, fileName: string): P
     return;
   }
 
+  // In iOS Home Screen Standalone PWA, <a download="blob:..."> fails or traps navigation.
+  // Use the native iOS Share / Save-to-Files sheet instead.
+  if (isIosStandalonePwa()) {
+    const mime = blob.type || "application/octet-stream";
+    const file = new File([blob], fileName, { type: mime });
+    if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: fileName,
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+        openIosFileSaveModal(file, fileName);
+        return;
+      }
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -410,5 +803,15 @@ export function exportWorkbookCrossPlatform(XLSX: any, wb: any, fileName: string
     );
     return;
   }
+
+  if (isIosStandalonePwa()) {
+    const wbArray = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    const blob = new Blob([wbArray], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    void downloadBlobCrossPlatform(blob, fileName);
+    return;
+  }
+
   XLSX.writeFile(wb, fileName);
 }

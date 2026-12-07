@@ -163,3 +163,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 input[type="date"]::-webkit-datetime-edit {
   padding-left: 0.25rem;
 }
+
+/* Prevent iOS Safari / Standalone PWA unwanted viewport zoom on form input focus */
+@supports (-webkit-touch-callout: none) {
+  @media screen and (max-width: 768px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}

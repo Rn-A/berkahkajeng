@@ -537,16 +537,34 @@ export default function DashboardView({ data, salesHistory, purchasesHistory, in
           </div>
           <button 
             onClick={async () => {
+              const fileName = `backup_berkah_kajeng_${new Date().toISOString().split('T')[0]}.json`;
               try {
+                if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                  throw new Error('offline');
+                }
                 const token = JSON.parse(localStorage.getItem('logyard_auth') || '{}').token;
                 const res = await fetch(apiUrl('/api/export-all'), {
                   headers: { 'Authorization': `Bearer ${token}` }
                 });
+                if (!res.ok) throw new Error('export_failed');
                 const data = await res.json();
                 const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                await downloadBlobCrossPlatform(blob, `backup_berkah_kajeng_${new Date().toISOString().split('T')[0]}.json`);
-              } catch (e) {
-                alert('Gagal mengekspor data.');
+                await downloadBlobCrossPlatform(blob, fileName);
+              } catch {
+                try {
+                  const offlineBackup = {
+                    exported_at: new Date().toISOString(),
+                    source: 'local_offline_cache',
+                    purchases: purchasesHistory,
+                    sales: salesHistory,
+                    inventory,
+                    expenses,
+                  };
+                  const blob = new Blob([JSON.stringify(offlineBackup, null, 2)], { type: 'application/json' });
+                  await downloadBlobCrossPlatform(blob, fileName);
+                } catch {
+                  alert('Gagal mengekspor data.');
+                }
               }
             }}
             className="bg-white/10 dark:bg-zinc-100 text-white dark:text-zinc-900 px-6 py-3 rounded-2xl flex items-center gap-2 font-bold hover:bg-white/20 dark:hover:bg-zinc-200 transition-all active:scale-95 border border-white/10 dark:border-zinc-200"

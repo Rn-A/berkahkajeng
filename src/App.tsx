@@ -732,6 +732,9 @@ export default function App() {
 
     const handleOnline = () => applyNetworkTransition(true);
     const handleOffline = () => applyNetworkTransition(false);
+    const handleResumeCheck = () => {
+      applyNetworkTransition(getEffectiveOnlineState());
+    };
     const handleNativeNetwork = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
       if (detail && typeof detail.online === "boolean") {
@@ -743,32 +746,42 @@ export default function App() {
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", handleResumeCheck);
+    window.addEventListener("pageshow", handleResumeCheck);
+    document.addEventListener("visibilitychange", handleResumeCheck);
     window.addEventListener("native-network-status", handleNativeNetwork);
 
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
-    if (typeof (window as any).AndroidNativeBridge?.isDeviceOnline === "function") {
-      const current = getEffectiveOnlineState();
-      setIsOnline(current);
-      if (!current && lastOnlineRef.current) {
-        applyNetworkTransition(false);
-      }
-      pollTimer = setInterval(() => {
-        applyNetworkTransition(getEffectiveOnlineState());
-      }, 1500);
+    // Lightweight state check (1.5s) handles both AndroidNativeBridge and iOS PWA Control Center Airplane Mode toggles
+    const current = getEffectiveOnlineState();
+    setIsOnline(current);
+    if (current !== lastOnlineRef.current) {
+      applyNetworkTransition(current);
     }
+    const pollTimer = setInterval(() => {
+      applyNetworkTransition(getEffectiveOnlineState());
+    }, 1500);
 
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", handleResumeCheck);
+      window.removeEventListener("pageshow", handleResumeCheck);
+      document.removeEventListener("visibilitychange", handleResumeCheck);
       window.removeEventListener("native-network-status", handleNativeNetwork);
-      if (pollTimer) clearInterval(pollTimer);
+      clearInterval(pollTimer);
     };
   }, [syncOfflineQueue, fetchData, activeView, showToast]);
 
   useEffect(() => {
-    if (auth.isAuthenticated && isOnline && offlineQueue.length > 0) {
-      syncOfflineQueue();
-    }
+    if (!auth.isAuthenticated || !isOnline || offlineQueue.length === 0) return;
+    syncOfflineQueue();
+    // Retry every 3.5s while items remain queued (handles iOS/Android Wi-Fi/DNS warm-up right after Airplane Mode turns off)
+    const retryTimer = setInterval(() => {
+      if (getEffectiveOnlineState() && loadOfflineQueue().length > 0) {
+        syncOfflineQueue();
+      }
+    }, 3500);
+    return () => clearInterval(retryTimer);
   }, [auth.isAuthenticated, isOnline, offlineQueue.length, syncOfflineQueue]);
 
   useEffect(() => {
