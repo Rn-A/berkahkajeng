@@ -1268,7 +1268,11 @@ apiRouter.post("/sets", authenticateToken, async (req, res) => {
     res.status(201).json({ message: "Success" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -1347,7 +1351,11 @@ apiRouter.delete("/sets/:id", authenticateToken, async (req, res) => {
     res.json({ message: "Success" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -1446,6 +1454,22 @@ apiRouter.post("/sales", authenticateToken, async (req, res) => {
   const connection = await pool!.getConnection();
   try {
     await connection.beginTransaction();
+
+    // Idempotency check: if a client resends an already-synced sale UUID, return 200 without duplicating
+    if (id) {
+      const [existingSale]: any = await connection.query(
+        "SELECT id FROM sales WHERE id = ?",
+        [id],
+      );
+      if (existingSale.length > 0) {
+        await connection.commit();
+        return res.status(200).json({
+          message: "Transaksi sudah tersimpan (idempoten)",
+          duplicate: true,
+        });
+      }
+    }
+
     let totalRev = 0,
       totalCost = 0;
 
@@ -1576,7 +1600,11 @@ apiRouter.post("/sales", authenticateToken, async (req, res) => {
     res.status(201).json({ message: "Success" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -1650,7 +1678,11 @@ apiRouter.delete("/sales/:id", authenticateToken, async (req, res) => {
     res.json({ message: "Success" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -2364,7 +2396,11 @@ apiRouter.post("/debt-payments", authenticateToken, async (req, res) => {
     res.status(201).json({ id: paymentId, message: "Pembayaran berhasil dicatat" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -2658,7 +2694,11 @@ apiRouter.post("/payrolls", authenticateToken, async (req, res) => {
     res.status(201).json({ id: payrollId, expense_id: expenseId });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
@@ -2700,7 +2740,11 @@ apiRouter.delete("/payrolls/:id", authenticateToken, async (req, res) => {
     res.json({ message: "Deleted" });
   } catch (e) {
     await connection.rollback();
-    res.status(500).json({ error: (e as Error).message });
+    const errMsg = (e as Error).message || "Terjadi kesalahan server";
+    if (errMsg === "Stok tidak cukup") {
+      return res.status(409).json({ error: errMsg });
+    }
+    res.status(500).json({ error: errMsg });
   } finally {
     connection.release();
   }
